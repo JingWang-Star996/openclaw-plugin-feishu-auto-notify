@@ -78,11 +78,7 @@ export default definePluginEntry({
         // 7. 可选：wake requester session
         if (wakeRequester) {
           try {
-            await requestHeartbeat({
-              source: "feishu-auto-notify",
-              intent: "wake",
-              reason: "subagent completed"
-            });
+            await wakeSession(requesterKey);
             console.log("[feishu-auto-notify] Requester session woken");
           } catch (err) {
             console.warn("[feishu-auto-notify] Failed to wake requester:", err.message);
@@ -142,4 +138,27 @@ function formatNotification(event, summary, requesterEntry) {
   text += `Session: ${event.targetSessionKey || "unknown"}`;
 
   return text;
+}
+
+async function wakeSession(sessionKey) {
+  try {
+    // 通过 Gateway RPC 唤醒 session
+    const response = await fetch("http://localhost:18789/api/rpc", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        method: "sessions.wake",
+        params: { sessionKey }
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Wake failed: ${response.status}`);
+    }
+
+    return true;
+  } catch (err) {
+    console.error("[feishu-auto-notify] Failed to wake session:", err);
+    throw err;
+  }
 }
