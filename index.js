@@ -1,6 +1,7 @@
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { getFeishuConfig, sendFeishuMessage } from "./lib/feishu-api.js";
 import { extractSessionSummary } from "./lib/session-reader.js";
+import { withRetry, isRetryableError } from "./lib/retry.js";
 
 export default definePluginEntry({
   id: "feishu-auto-notify",
@@ -66,12 +67,23 @@ export default definePluginEntry({
           return;
         }
 
-        await sendFeishuMessage(feishuConfig, {
-          receiveId: recipientId,
-          receiveIdType: "open_id",
-          msgType: "text",
-          content: JSON.stringify({ text: notificationText })
-        });
+        await withRetry(
+          () => sendFeishuMessage(feishuConfig, {
+            receiveId: recipientId,
+            receiveIdType: "open_id",
+            msgType: "text",
+            content: JSON.stringify({ text: notificationText })
+          }),
+          {
+            maxAttempts: 3,
+            baseDelay: 1000,
+            maxDelay: 5000,
+            shouldRetry: (error) => isRetryableError(error),
+            onRetry: (error, attempt) => {
+              console.warn(`[feishu-auto-notify] Send failed (attempt ${attempt}/3), retrying...`, error.message);
+            }
+          }
+        );
 
         console.log("[feishu-auto-notify] Notification sent to:", recipientId);
 
@@ -141,24 +153,34 @@ function formatNotification(event, summary, requesterEntry) {
 }
 
 async function wakeSession(sessionKey) {
-  try {
-    // 通过 Gateway RPC 唤醒 session
-    const response = await fetch("http://localhost:18789/api/rpc", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        method: "sessions.wake",
-        params: { sessionKey }
-      })
-    });
+  return await withRetry(
+    async () => {
+      // 通过 Gateway RPC 唤醒 session
+      const response = await fetch("http://localhost:18789/api/rpc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          method: "sessions.wake",
+          params: { sessionKey }
+        })
+      });
 
-    if (!response.ok) {
-      throw new Error(`Wake failed: ${response.status}`);
+      if (!response.ok) {
+        const error = new Error(`Wake failed: ${response.status}`);
+        error.status = response.status;
+        throw error;
+      }
+
+      return true;
+    },
+    {
+      maxAttempts: 3,
+      baseDelay: 1000,
+      maxDelay: 5000,
+      shouldRetry: (error) => isRetryableError(error),
+      onRetry: (error, attempt) => {
+        console.warn(`[feishu-auto-notify] Wake failed (attempt ${attempt}/3), retrying...`, error.message);
+      }
     }
-
-    return true;
-  } catch (err) {
-    console.error("[feishu-auto-notify] Failed to wake session:", err);
-    throw err;
-  }
+  );
 }
