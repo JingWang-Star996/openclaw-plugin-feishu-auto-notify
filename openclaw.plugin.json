@@ -1,0 +1,34 @@
+{
+  "id": "feishu-auto-notify",
+  "name": "Feishu Auto Notify",
+  "description": "自动将子代理完成结果通知到飞书 DM 通道",
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "default": true
+      },
+      "notifyOutcomes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["ok", "error", "timeout", "killed"]
+        },
+        "default": ["ok", "error", "timeout", "killed"]
+      },
+      "maxSummaryLength": {
+        "type": "number",
+        "default": 500
+      },
+      "wakeRequester": {
+        "type": "boolean",
+        "default": true
+      }
+    },
+    "additionalProperties": false
+  }
+}
